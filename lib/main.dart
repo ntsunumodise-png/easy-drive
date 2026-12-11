@@ -1,10 +1,23 @@
 
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'firebase_options.dart';
 
-void main() => runApp(const EasyDriveApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+
+  runApp(const EasyDriveApp());
+}
 
 const navy = Color(0xFF101B35);
 const navyLight = Color(0xFF1C2D50);
+
 const gold = Color(0xFFF5C542);
 const pale = Color(0xFFF4F6FA);
 const muted = Color(0xFF6B7280);
@@ -111,69 +124,305 @@ class WelcomeScreen extends StatelessWidget {
   );
 }
 
-class RegisterScreen extends StatelessWidget {
+class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
+
   @override
-  Widget build(BuildContext context) => AuthScaffold(
-    title: 'Create your account', subtitle: 'Join Easy Drive in a few simple steps.',
-    button: 'Continue to verification', fields: const [
-      ('Full name', Icons.person_outline), ('Mobile number (+267)', Icons.phone_outlined),
-      ('Email address (optional)', Icons.email_outlined), ('Create password', Icons.lock_outline),
-    ]);
+  State<RegisterScreen> createState() => _RegisterScreenState();
 }
 
-class LoginScreen extends StatelessWidget {
+class _RegisterScreenState extends State<RegisterScreen> {
+  final nameController = TextEditingController();
+  final phoneController = TextEditingController();
+  final emailController = TextEditingController();
+  final passwordController = TextEditingController();
+
+  String role = 'Passenger';
+  bool loading = false;
+
+  Future<void> register() async {
+    if (nameController.text.trim().isEmpty ||
+        emailController.text.trim().isEmpty ||
+        passwordController.text.length < 6) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Enter your name, email and a password of at least 6 characters.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => loading = true);
+
+    try {
+      final credential = await FirebaseAuth.instance
+          .createUserWithEmailAndPassword(
+        email: emailController.text.trim(),
+        password: passwordController.text,
+      );
+
+      await credential.user!.sendEmailVerification();
+
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(credential.user!.uid)
+          .set({
+        'uid': credential.user!.uid,
+        'fullName': nameController.text.trim(),
+        'phone': phoneController.text.trim(),
+        'email': emailController.text.trim(),
+        'role': role,
+        'accountStatus': role == 'Passenger' ? 'active' : 'pending',
+        'phoneVerified': false,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+
+      if (!mounted) return;
+
+      if (role == 'Passenger') {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const MainShell(role: 'Passenger'),
+          ),
+        );
+      } else {
+        await FirebaseAuth.instance.signOut();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Account created. Your driver or fleet account needs approval before use.'),
+          ),
+        );
+      }
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message ?? 'Registration failed.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Registration error: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    phoneController.dispose();
+    emailController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Create Easy Drive Account')),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            TextField(
+              controller: nameController,
+              decoration: const InputDecoration(labelText: 'Full name'),
+            ),
+            TextField(
+              controller: phoneController,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'Phone number'),
+            ),
+            TextField(
+              controller: emailController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: 'Email address'),
+            ),
+            TextField(
+              controller: passwordController,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Password (minimum 6 characters)'),
+            ),
+            const SizedBox(height: 16),
+            DropdownButtonFormField<String>(
+              value: role,
+              decoration: const InputDecoration(labelText: 'Account type'),
+              items: const [
+                DropdownMenuItem(
+                  value: 'Passenger',
+                  child: Text('Passenger'),
+                ),
+                DropdownMenuItem(
+                  value: 'Driver',
+                  child: Text('Driver'),
+                ),
+                DropdownMenuItem(
+                  value: 'Fleet',
+                  child: Text('Fleet company'),
+                ),
+              ],
+              onChanged: (value) {
+                if (value != null) setState(() => role = value);
+              },
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: loading ? null : register,
+                child: Text(loading ? 'Creating account...' : 'Create account'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
+
   @override
-  Widget build(BuildContext context) => AuthScaffold(
-    title: 'Welcome back', subtitle: 'Log in to continue your journey.',
-    button: 'Log in', fields: const [
-      ('Mobile number or email', Icons.person_outline), ('Password', Icons.lock_outline),
-    ]);
+  State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class AuthScaffold extends StatelessWidget {
-  final String title, subtitle, button;
-  final List<(String, IconData)> fields;
-  const AuthScaffold({super.key, required this.title, required this.subtitle,
-    required this.button, required this.fields});
+class _LoginScreenState extends State<LoginScreen> {
+  final emailController = TextEditingController();
+  final passwordController = TextEditingController();
+  bool loading = false;
+
+  Future<void> login() async {
+    setState(() => loading = true);
+
+    try {
+      final credential = await FirebaseAuth.instance
+          .signInWithEmailAndPassword(
+        email: emailController.text.trim(),
+        password: passwordController.text,
+      );
+
+      final user = credential.user!;
+
+      if (!user.emailVerified) {
+        await user.sendEmailVerification();
+        await FirebaseAuth.instance.signOut();
+
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Please verify your email using the link sent to your inbox, then log in again.'),
+          ),
+        );
+        return;
+      }
+
+      final profile = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(user.uid)
+          .get();
+
+      if (!profile.exists) {
+        throw Exception('Your account profile was not found.');
+      }
+
+      final data = profile.data()!;
+      final accountStatus = data['accountStatus'] ?? 'pending';
+      final accountRole = data['role'] ?? 'Passenger';
+
+      if (accountStatus != 'active') {
+        await FirebaseAuth.instance.signOut();
+
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Your account is awaiting approval. Please contact Easy Drive support.'),
+          ),
+        );
+        return;
+      }
+
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => MainShell(role: accountRole),
+        ),
+      );
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message ?? 'Login failed.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Login error: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Brand(size: 22)),
-    body: ListView(padding: const EdgeInsets.all(22), children: [
-      const SizedBox(height: 24),
-      Text(title, style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w900, color: navy)),
-      const SizedBox(height: 8),
-      Text(subtitle, style: const TextStyle(color: muted)),
-      const SizedBox(height: 28),
-      for (final f in fields) ...[
-        Text(f.$1, style: const TextStyle(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 8),
-        TextField(obscureText: f.$1.toLowerCase().contains('password'),
-          keyboardType: f.$1.contains('number') ? TextInputType.phone : TextInputType.text,
-          decoration: InputDecoration(prefixIcon: Icon(f.$2), hintText: f.$1)),
-        const SizedBox(height: 18),
-      ],
-      const SizedBox(height: 10),
-      ElevatedButton(onPressed: () => Navigator.pushAndRemoveUntil(context,
-        MaterialPageRoute(builder: (_) => const MainShell()), (_) => false),
-        child: Text(button)),
-      const SizedBox(height: 14),
-      const Text('Demo UI only: connect OTP and identity verification services before launch.',
-        textAlign: TextAlign.center, style: TextStyle(color: muted, fontSize: 12)),
-    ]),
-  );
+  void dispose() {
+    emailController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Easy Drive Login')),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            TextField(
+              controller: emailController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(labelText: 'Email address'),
+            ),
+            TextField(
+              controller: passwordController,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: 'Password'),
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: loading ? null : login,
+                child: Text(loading ? 'Logging in...' : 'Log in'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class MainShell extends StatefulWidget {
-  const MainShell({super.key});
+ final String role;
+
+const MainShell({super.key, required this.role});
   @override
   State<MainShell> createState() => _MainShellState();
 }
 
 class _MainShellState extends State<MainShell> {
   int tab = 0;
-  String role = 'Passenger';
+  late String role;
+
+@override
+void initState() {
+  super.initState();
+  role = widget.role;
+}
   @override
   Widget build(BuildContext context) {
     final pages = role == 'Passenger'

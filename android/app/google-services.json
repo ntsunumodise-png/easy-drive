@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "247180909985",
+    "project_id": "easy-drive-botswana",
+    "storage_bucket": "easy-drive-botswana.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:247180909985:android:1db668aedac6fe1d183fe0",
+        "android_client_info": {
+          "package_name": "com.example.easy_drive"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCf7gKbYbFBz9RtWbDk9GHydV4WmKHYw0E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
